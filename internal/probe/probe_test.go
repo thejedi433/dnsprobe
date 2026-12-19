@@ -131,6 +131,14 @@ func answer(t *testing.T, msg []byte, tcp bool) []byte {
 		return buildAnswer(t, id, q.Name, 44)
 	case "ok.example", "www.example":
 		return buildAnswer(t, id, q.Name, 0)
+	case "rtt.example":
+		// Windows time.Now() granularity is coarse: a sub-millisecond
+		// loopback exchange can record identical start/end instants and
+		// measure RTT == 0. Sleep past any OS timer tick so the RTT
+		// assertion below is about the measurement, not the clock
+		// (same fix as latprobe TestDoTLSAndInsecure, 90e5c14).
+		time.Sleep(25 * time.Millisecond)
+		return buildAnswer(t, id, q.Name, 0)
 	case "nxd.example":
 		h := make([]byte, 12)
 		binary.BigEndian.PutUint16(h[0:2], id)
@@ -175,7 +183,9 @@ func buildAnswer(t *testing.T, id uint16, name string, ttl uint32) []byte {
 
 func TestQueryOK(t *testing.T) {
 	addr, _ := fakeResolver(t)
-	r := Query(context.Background(), addr, "ok.example", dns.TypeA, 2*time.Second)
+	// rtt.example: the handler sleeps past the Windows timer tick so
+	// RTT > 0 is deterministic even with coarse time.Now() granularity.
+	r := Query(context.Background(), addr, "rtt.example", dns.TypeA, 2*time.Second)
 	if !r.OK() {
 		t.Fatalf("result not OK: %+v", r)
 	}
